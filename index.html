@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>La roulette du Ninoucet</title>
+<style>
+    body { font-family: 'Comic Sans MS', cursive, sans-serif; text-align: center; background: #f9f9f9; margin: 0; padding: 0; }
+    h1 { color: #4CAF50; margin-top: 20px; }
+    .container { margin: 20px auto; width: 400px; background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px #ccc; }
+    input[type="date"], input[type="number"] { margin: 10px; padding: 10px; font-size: 16px; border: 2px solid #4CAF50; border-radius: 5px; background-color: #e8f5e9; }
+    button { margin: 10px; padding: 10px 15px; font-size: 16px; border: none; border-radius: 5px; cursor: pointer; }
+    #spinBtn { background-color: #4CAF50; color: white; }
+    #result { font-weight: bold; margin-top: 20px; }
+    #history { margin-top: 30px; text-align: left; }
+    #resetBtn { position: fixed; bottom: 20px; right: 20px; background-color: #f44336; color: white; }
+    canvas { display: block; margin: 20px auto; }
+    .pointer { width: 0; height: 0; border-left: 20px solid transparent; border-right: 20px solid transparent; border-bottom: 30px solid #333; margin: 0 auto; }
+    .used { text-decoration: line-through; color: gray; }
+</style>
+</head>
+<body>
+<h1>La roulette du Ninoucet</h1>
+<div class="pointer"></div>
+<canvas id="roulette" width="300" height="300"></canvas>
+<div class="container">
+    <label for="date">Date :</label>
+    <input type="date" id="date"><br>
+    <label for="score">Score (-5 à +5) :</label>
+    <input type="number" id="score" min="-5" max="5"><br>
+    <button id="spinBtn" onclick="spinRoulette()">Lancer la roulette</button>
+    <div id="result"></div>
+    <div id="history">
+        <h3>Historique :</h3>
+        <ul id="historyList"></ul>
+    </div>
+</div>
+<button id="resetBtn" onclick="resetHistory()">Réinitialiser</button>
+<script>
+const rewards = [
+    { text: "1 livre dans la bibliothèque magique", condition: s => s >= 4 },
+    { text: "1 nuit avec papa ou maman" },
+    { text: "1 repas à l'envers" },
+    { text: "1 séance jeux de société" },
+    { text: "1 sortie randonnée" },
+    { text: "1 épisode bonus" },
+    { text: "Tu donnes à manger aux bébés lapins toute seule le matin et le soir" },
+    { text: "1 sortie restaurant", condition: s => s === 5 }
+];
+
+const sanctions = [
+    { text: "1 épisode en moins", condition: s => s === -3 },
+    { text: "2 épisodes en moins", condition: s => s === -4 },
+    { text: "3 épisodes en moins", condition: s => s === -5 }
+];
+
+let history = JSON.parse(localStorage.getItem('ninoucetHistory')) || [];
+
+const canvas = document.getElementById('roulette');
+const ctx = canvas.getContext('2d');
+const segments = ["Récompense", "Sanction", "Rien"];
+const colors = ["#4CAF50", "#f44336", "#FFC107"];
+let angle = 0;
+
+// Draw roulette
+function drawRoulette() {
+    const radius = canvas.width / 2;
+    const centerX = radius;
+    const centerY = radius;
+    const segmentAngle = 2 * Math.PI / segments.length;
+    for (let i = 0; i < segments.length; i++) {
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.arc(centerX, centerY, radius, angle + i * segmentAngle, angle + (i + 1) * segmentAngle);
+        ctx.fillStyle = colors[i];
+        ctx.fill();
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        ctx.rotate(angle + (i + 0.5) * segmentAngle);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 16px Arial";
+        ctx.fillText(segments[i], radius / 2 - 30, 0);
+        ctx.restore();
+    }
+}
+drawRoulette();
+
+function spinRoulette() {
+    const date = document.getElementById("date").value;
+    const score = parseInt(document.getElementById("score").value);
+    if (!date || isNaN(score)) {
+        alert("Veuillez entrer une date et un score valide.");
+        return;
+    }
+    if (history.some(h => h.date === date)) {
+        alert("Une saisie existe déjà pour cette semaine !");
+        return;
+    }
+    let rotation = 0;
+    const spinInterval = setInterval(() => {
+        angle += 0.3;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawRoulette();
+        rotation += 0.3;
+        if (rotation > 20) {
+            clearInterval(spinInterval);
+            determineResult(score, date);
+        }
+    }, 30);
+}
+
+function determineResult(score, date) {
+    const prob = getProbability(score);
+    const roll = Math.random() * 100;
+    let resultText = "";
+    if (roll <= prob.chance) {
+        if (prob.type === "reward") {
+            const possibleRewards = rewards.filter(r => !r.condition || r.condition(score));
+            const reward = possibleRewards[Math.floor(Math.random() * possibleRewards.length)];
+            resultText = "🎉 Récompense : " + reward.text;
+        } else {
+            const possibleSanctions = sanctions.filter(s => !s.condition || s.condition(score));
+            const sanction = possibleSanctions[Math.floor(Math.random() * possibleSanctions.length)];
+            resultText = "⚠️ Sanction : " + sanction.text;
+        }
+    } else {
+        resultText = "😐 Rien cette fois-ci...";
+    }
+    document.getElementById("result").innerText = resultText;
+    history.push({ date, score, result: resultText, used: false });
+    localStorage.setItem('ninoucetHistory', JSON.stringify(history));
+    updateHistory();
+}
+
+function getProbability(score) {
+    if (score <= -5) return { type: "sanction", chance: 100 };
+    if (score === -4) return { type: "sanction", chance: 90 };
+    if (score === -3) return { type: "sanction", chance: 70 };
+    if (score >= -2 && score <= 0) return { type: "sanction", chance: 15 };
+    if (score >= 0 && score <= 2) return { type: "reward", chance: 15 };
+    if (score === 3) return { type: "reward", chance: 70 };
+    if (score === 4) return { type: "reward", chance: 90 };
+    if (score === 5) return { type: "reward", chance: 100 };
+}
+
+function updateHistory() {
+    const list = document.getElementById("historyList");
+    list.innerHTML = "";
+    history.forEach((h, index) => {
+        const li = document.createElement("li");
+        li.textContent = `${h.date} | Score: ${h.score} | ${h.result}`;
+        if (h.used) li.classList.add("used");
+        const btn = document.createElement("button");
+        btn.textContent = h.used ? "Annuler" : "Marquer utilisé";
+        btn.onclick = () => {
+            history[index].used = !history[index].used;
+            localStorage.setItem('ninoucetHistory', JSON.stringify(history));
+            updateHistory();
+        };
+        li.appendChild(btn);
+        list.appendChild(li);
+    });
+}
+
+function resetHistory() {
+    history = [];
+    localStorage.removeItem('ninoucetHistory');
+    updateHistory();
+}
+
+updateHistory();
+</script>
+</body>
+</html>
